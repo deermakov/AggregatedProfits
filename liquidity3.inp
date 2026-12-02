@@ -119,6 +119,69 @@ if !$error
 endif
 # --------------------------------------
 
+# --- Инновации энтропии d_flow_sign (Leave-One-Out) ---
+series vec_contrib
+foreign language=R --send-data
+	data_vec <- gretldata[,"d_flow_sign"]
+	m <- 5
+	W <- 600 
+	n <- length(data_vec)
+	vec_contrib_res <- rep(0, n)
+
+	# OLDEST_ITEM_WEIGHT = 0.01 
+	LAMBDA <- 0 # равные веса  -log(OLDEST_ITEM_WEIGHT) / (W - 1) 
+	age_span <- W - m
+	exp_weights <- exp(-LAMBDA * age_span:0)
+	norm_factor <- log2(factorial(m))
+
+	if (n >= W) {
+		segments <- embed(data_vec, m)
+		perms <- apply(segments, 1, function(s) paste(order(s), collapse = ""))
+		
+		for (i in W:n) {
+			# Current window indices for patterns
+			win_indices <- (i-W+1):(i-m+1)
+			win_perms_sub <- perms[win_indices]
+			
+			# 1. Full Entropy of the window
+			wcounts <- tapply(exp_weights, win_perms_sub, sum)
+			T_val <- sum(wcounts)
+			probs <- wcounts / T_val
+			H_full <- -sum(probs * log2(probs + 1e-15)) / norm_factor
+
+			# 2. Leave-One-Out: Remove the vector ending at index i (the last one in current window)
+			target_perm <- win_perms_sub[length(win_perms_sub)]
+			w_target <- exp_weights[length(exp_weights)] # This is always 1.0 due to age=0
+
+			T_new <- T_val - w_target
+			if (T_new <= 1e-9) {
+				H_minus <- 0
+			} else {
+				wcounts_mod <- wcounts
+				target_name <- as.character(target_perm)
+				if (target_name %in% names(wcounts_mod)) {
+					wcounts_mod[target_name] <- wcounts_mod[target_name] - w_target
+				}
+				# Filter out zero weights to avoid log(0) and calculate new entropy
+				wcounts_nonzero <- wcounts_mod[wcounts_mod > 1e-12]
+				probs_new <- wcounts_nonzero / T_new
+				H_minus <- -sum(probs_new * log2(probs_new + 1e-15)) / norm_factor
+			}
+			# Contribution is the magnitude of change
+			vec_contrib_res[i] <- H_full - H_minus
+		}
+	}
+	vec_contrib = as.matrix(vec_contrib_res)
+	gretl.export(vec_contrib)
+	on.exit(closeAllConnections())
+end foreign
+
+catch matrix vec_contrib_vals = mread("vec_contrib.mat", 1)
+if !$error
+	vec_contrib = vec_contrib_vals
+endif
+# --- of Инновации энтропии d_flow_sign (Leave-One-Out) ---
+
 # отрезать первые (W-1) значений, т.к. для них энтропия не посчитана и квантили тоже не могут быть определены
 smpl obs >= LIQUIDITY_REGRESS_WINDOW --restrict --permanent
 setobs 1 1 --special-time-series
@@ -143,7 +206,7 @@ endif
 diff perm_entropy_quantile
 d_perm_entropy_quantile[1] = 0
 # при этом и smartOBV и cumflowSign аккумулируются с 0 начиная с отсчета № LIQUIDITY_REGRESS_WINDOW, а не с отсчета № 0 (см. отрезание выше) 
-series smartFlowPart = d_perm_entropy_quantile < 0 ? 1 : 0 # если энтропия понижается от сделки, то зачитываем весь объем этой сделки целиком (т.к. это одна сделка от одного инициатора и поэтому странно учитывать только часть ее объема)
+series smartFlowPart = vec_contrib < 0 ? 1 : 0 # если энтропия понижается от сделки, то зачитываем весь объем этой сделки целиком (т.к. это одна сделка от одного инициатора и поэтому странно учитывать только часть ее объема)
 d_smartOBV = smartFlowPart * d_flow_sign
 smartOBV = cum(d_smartOBV)
 cumflowSign -= cumflowSign[1]
