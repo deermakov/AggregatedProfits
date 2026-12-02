@@ -1,5 +1,5 @@
 clear 
-open C:\_Work\ML\AggregatedProfits\2026.11.27.txt
+open C:\_Work\ML\AggregatedProfits\2026.12.02.txt
 setobs 1 1 --special-time-series
 
 series d_flow = (BUYSELL == "BUY") ? QTY : -QTY
@@ -201,10 +201,8 @@ if !$error
 	perm_entropy_quantile = pit_vals
 endif
 # ------------------------------------------------------
-
 # --- посчитать умный OBV
-diff perm_entropy_quantile
-d_perm_entropy_quantile[1] = 0
+
 # при этом и smartOBV и cumflowSign аккумулируются с 0 начиная с отсчета № LIQUIDITY_REGRESS_WINDOW, а не с отсчета № 0 (см. отрезание выше) 
 series smartFlowPart = vec_contrib < 0 ? 1 : 0 # если энтропия понижается от сделки, то зачитываем весь объем этой сделки целиком (т.к. это одна сделка от одного инициатора и поэтому странно учитывать только часть ее объема)
 d_smartOBV = smartFlowPart * d_flow_sign
