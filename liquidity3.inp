@@ -1,5 +1,5 @@
 clear 
-open C:\_Work\ML\AggregatedProfits\2026.12.02.txt
+open C:\_Work\ML\AggregatedProfits\2026.12.08.txt
 setobs 1 1 --special-time-series
 
 series d_flow = (BUYSELL == "BUY") ? QTY : -QTY
@@ -440,9 +440,9 @@ loop i=1..rows(changePoints_smartOBV)+1 --quiet
     
     series idx = index - index[$t1]
     ols smartOBV 0 idx --quiet
+    avgSmartOBV = $coeff[1] + $coeff[2] * idx
         
     if (i <= rows(changePoints_smartOBV))
-        avgSmartOBV = $coeff[1] + $coeff[2] * idx
         
         smart_trend_length[$t2] = $nobs
         smart_trend_size[$t2] = smartOBV[$t2] - smartOBV[$t1]
@@ -467,22 +467,24 @@ endif
 
 # --- Предсказание d_flow_sign по AR-модели ---
 foreign language=R --send-data
+	library(fracdiff)
+	library(forecast)
+
 	d <- gretldata[,"d_flow_sign"]
-	ar_fit <- ar(d, order.max = 50)
+	ar_fit <- fracdiff(d, nar = 6, nma = 0)
 
 	H <- 100  # Горизонт прогноза (можно менять)
-	pred_obj <- predict(ar_fit, n.ahead = H)
-	vals <- pred_obj$pred
-	se   <- pred_obj$se
-	upper <- vals + 1.96 * se  # 95% доверительный интервал
-	lower <- vals - 1.96 * se
+	pred_obj <- forecast(ar_fit, h = H)
+	vals <- pred_obj$mean
+	upper <- pred_obj$upper
+	lower <- pred_obj$lower
 	
 	flow_forecast <- matrix(NA, nrow = H, ncol = 3)
 	
 	# Заполняем прогноз и границы в конце матрицы (начиная с n+1)
 	flow_forecast[, 1] <- vals
-	flow_forecast[, 2] <- upper
-	flow_forecast[, 3] <- lower
+	flow_forecast[, 2] <- upper[,2]
+	flow_forecast[, 3] <- lower[,2]
 	
 	gretl.export(flow_forecast)
 #	m_resid <- as.matrix(resid)
