@@ -1,5 +1,5 @@
 clear 
-open C:\\_Work\\ML\\AggregatedProfits\\2026.11.27.txt
+open C:\_Work\ML\AggregatedProfits\2026.12.08.txt
 setobs 1 1 --special-time-series
 
 series d_flow = (BUYSELL == "BUY") ? QTY : -QTY
@@ -73,7 +73,7 @@ end foreign
 catch matrix m_resid = mread("m_resid.mat", 1)
 
 d_flow_sign = m_resid
-
+cumflowSign = cum(d_flow_sign)
 # --- of Энтропию будем считать не на исходном d_flow_sign, а на остатках AR-модели по нему ---
 
 # --- Multiscale Permutation Entropy Calculation ---
