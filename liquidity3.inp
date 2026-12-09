@@ -1,5 +1,5 @@
 clear 
-open C:\_Work\ML\AggregatedProfits\2026.12.08.txt
+open C:\_Work\ML\AggregatedProfits\2026.12.09.txt
 setobs 1 1 --special-time-series
 
 series d_flow = (BUYSELL == "BUY") ? QTY : -QTY
@@ -440,21 +440,15 @@ loop i=1..rows(changePoints_smartOBV)+1 --quiet
     
     series idx = index - index[$t1]
     ols smartOBV 0 idx --quiet
-    avgSmartOBV = $coeff[1] + $coeff[2] * idx
         
     if (i <= rows(changePoints_smartOBV))
+        avgSmartOBV = $coeff[1] + $coeff[2] * idx
         
         smart_trend_length[$t2] = $nobs
         smart_trend_size[$t2] = smartOBV[$t2] - smartOBV[$t1]
 
     else        
-        # Интервал для наклона (коэффициента idx)
-        # Оценка среднего значения d_smartOBV
-        
-        #scalar mn = mean(d_smartOBV)        
-		#avgSmartOBV = smartOBV[$t1] + mn * idx
-        
-        # avgSmartOBV = $coeff[1] + $coeff[2] * idx
+        avgSmartOBV[$t2] = smartOBV[$t2] # просто чтобы хоть что-то было на графике в случае, когда текущий тренд smartOBV слишком длинный
     endif    
     
     smpl full --quiet
