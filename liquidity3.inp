@@ -247,6 +247,7 @@ series trend_size
 
 foreign language=R --send-data
 	library("cpm")
+	library(fracdiff)
 
 	# Используется Pre-whitening: обучить AR-модель и искать breaking points на её остатках
 	# Реализован итеративный поиск structural breaks с переобучением AR-модели:
@@ -263,13 +264,12 @@ foreign language=R --send-data
 	    segment_len <- end - start + 1
 	    if (segment_len >= STARTUP) {
 	        segment <- d[start:end]
-	        ar_fit <- ar(segment, order.max = 50)
-	        resid <- ar_fit$resid
-			resid <- resid[(ar_fit$order + 1): length(resid)] # первые наблюдения (в клоичестве, равном выбранному лагу AR) будут содержать значение NA
-	        res <- processStream(resid, "Mann-Whitney", ARL0=5000, startup=STARTUP, lambda=NA)
+			ar_fit <- fracdiff(segment, nar = 5, nma = 0)
+			resid <- ar_fit$residuals
+	        res <- processStream(resid, "Mann-Whitney", ARL0=10000, startup=STARTUP, lambda=NA)
 	        cp_local <- as.matrix(res$changePoints)
 	        if (nrow(cp_local) > 0) {
-	            cp_global <- as.numeric(start + ar_fit$order + cp_local[1, 1] - 1)
+	            cp_global <- as.numeric(start + cp_local[1, 1] - 1)
 	            found <- c(found, cp_global)
 				found <- c(found, detect(cp_global))
 	        }
@@ -383,6 +383,7 @@ series smart_trend_size
 
 foreign language=R --send-data
 	library("cpm")
+	library(fracdiff)
 
 	# Используется Pre-whitening: обучить AR-модель и искать breaking points на её остатках
 	# Реализован итеративный поиск structural breaks с переобучением AR-модели:
@@ -399,13 +400,12 @@ foreign language=R --send-data
 	    segment_len <- end - start + 1
 	    if (segment_len >= STARTUP) {
 	        segment <- d[start:end]
-	        ar_fit <- ar(segment, order.max = 50)
-	        resid <- ar_fit$resid
-			resid <- resid[(ar_fit$order + 1): length(resid)] # первые наблюдения (в клоичестве, равном выбранному лагу AR) будут содержать значение NA
-	        res <- processStream(resid, "Mann-Whitney", ARL0=5000, startup=STARTUP, lambda=NA)
+			ar_fit <- fracdiff(segment, nar = 5, nma = 0)
+			resid <- ar_fit$residuals
+	        res <- processStream(resid, "Mann-Whitney", ARL0=10000, startup=STARTUP, lambda=NA)
 	        cp_local <- as.matrix(res$changePoints)
 	        if (nrow(cp_local) > 0) {
-	            cp_global <- as.numeric(start + ar_fit$order + cp_local[1, 1] - 1)
+	            cp_global <- as.numeric(start + + cp_local[1, 1] - 1)
 	            found <- c(found, cp_global)
 				found <- c(found, detect(cp_global))
 	        }
@@ -459,7 +459,7 @@ else
 endif
 # --- of Поиск структурных разрывов d_smartOBV  ---
 
-# --- Предсказание d_flow_sign по AR-модели ---
+# --- Предсказание d_flow_sign по ARFIMA-модели ---
 foreign language=R --send-data
 	library(fracdiff)
 	library(forecast)
