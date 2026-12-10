@@ -1,5 +1,5 @@
 clear 
-open C:\_Work\ML\AggregatedProfits\2026.12.09.txt
+open C:\_Work\ML\AggregatedProfits\2026.12.10.txt
 setobs 1 1 --special-time-series
 
 series d_flow = (BUYSELL == "BUY") ? QTY : -QTY
@@ -247,42 +247,12 @@ series trend_size
 
 foreign language=R --send-data
 	library("cpm")
-	library(fracdiff)
 
-	# Используется Pre-whitening: обучить AR-модель и искать breaking points на её остатках
-	# Реализован итеративный поиск structural breaks с переобучением AR-модели:
-	# 	после обнаружения каждой breaking point AR модель переобучается на данных, идущих после этой breaking point (чтобы остатки не содержали информации о прошлых закрытых интервалах),
-	#	обучение проводится не на всех данных до конца, а на ограниченном интервале длиной FIT_WINDOW (чтобы не слишком захватывать будущее, т.е. чтобы модель была чувствительнее к данным именно на текущем интервале)
-	# 	повторный поиск выполняется рекурсивно, пока не будут обработаны все интервалы.
+	STARTUP <- 100
 	d <- gretldata[,"d_flow_sign"]
 	n <- length(d)
-	detect <- function(start) {
-		FIT_WINDOW = 2000 # 2000 - длина максимально ожилаемого тренда + запас
-		STARTUP <- 100
-		end = min(length(d), start + FIT_WINDOW) 
-	    found <- numeric(0)
-	    segment_len <- end - start + 1
-	    if (segment_len >= STARTUP) {
-	        segment <- d[start:end]
-			ar_fit <- fracdiff(segment, nar = 5, nma = 0)
-			resid <- ar_fit$residuals
-	        res <- processStream(resid, "Mann-Whitney", ARL0=10000, startup=STARTUP, lambda=NA)
-	        cp_local <- as.matrix(res$changePoints)
-	        if (nrow(cp_local) > 0) {
-	            cp_global <- as.numeric(start + cp_local[1, 1] - 1)
-	            found <- c(found, cp_global)
-				found <- c(found, detect(cp_global))
-	        }
-	    }
-	    found
-	}
-	all_cps <- detect(1)
-	if (length(all_cps) > 0) {
-	    changePoints <- matrix(all_cps, nrow = length(all_cps), ncol = 1)
-	    changePoints <- changePoints[order(changePoints[, 1]), , drop = FALSE]
-	} else {
-	    changePoints <- matrix(0, nrow = 0, ncol = 1)
-	}
+	res <- processStream(d, "Mann-Whitney", ARL0=3000, startup=STARTUP, lambda=NA)
+	changePoints <- as.matrix(res$changePoints)
 	gretl.export(changePoints)
 	on.exit(closeAllConnections())
 end foreign
@@ -383,42 +353,10 @@ series smart_trend_size
 
 foreign language=R --send-data
 	library("cpm")
-	library(fracdiff)
-
-	# Используется Pre-whitening: обучить AR-модель и искать breaking points на её остатках
-	# Реализован итеративный поиск structural breaks с переобучением AR-модели:
-	# 	после обнаружения каждой breaking point AR модель переобучается на данных, идущих после этой breaking point (чтобы остатки не содержали информации о прошлых закрытых интервалах),
-	#	обучение проводится не на всех данных до конца, а на ограниченном интервале длиной FIT_WINDOW (чтобы не слишком захватывать будущее, т.е. чтобы модель была чувствительнее к данным именно на текущем интервале)
-	# 	повторный поиск выполняется рекурсивно, пока не будут обработаны все интервалы.
 	d <- gretldata[,"d_smartOBV"]
-	n <- length(d)
-	detect <- function(start) {
-		FIT_WINDOW = 1000 # 1000 - длина максимально ожилаемого тренда + запас
-		STARTUP <- 100
-		end = min(length(d), start + FIT_WINDOW) 
-	    found <- numeric(0)
-	    segment_len <- end - start + 1
-	    if (segment_len >= STARTUP) {
-	        segment <- d[start:end]
-			ar_fit <- fracdiff(segment, nar = 5, nma = 0)
-			resid <- ar_fit$residuals
-	        res <- processStream(resid, "Mann-Whitney", ARL0=10000, startup=STARTUP, lambda=NA)
-	        cp_local <- as.matrix(res$changePoints)
-	        if (nrow(cp_local) > 0) {
-	            cp_global <- as.numeric(start + + cp_local[1, 1] - 1)
-	            found <- c(found, cp_global)
-				found <- c(found, detect(cp_global))
-	        }
-	    }
-	    found
-	}
-	all_cps <- detect(1)
-	if (length(all_cps) > 0) {
-	    changePoints_smartOBV <- matrix(all_cps, nrow = length(all_cps), ncol = 1)
-	    changePoints_smartOBV <- changePoints_smartOBV[order(changePoints_smartOBV[, 1]), , drop = FALSE]
-	} else {
-	    changePoints_smartOBV <- matrix(0, nrow = 0, ncol = 1)
-	}
+	STARTUP <- 100
+    res <- processStream(d, "Mann-Whitney", ARL0=10000, startup=STARTUP, lambda=NA)
+    changePoints_smartOBV <- as.matrix(res$changePoints)
 	gretl.export(changePoints_smartOBV)
 	on.exit(closeAllConnections())
 end foreign
@@ -473,25 +411,37 @@ foreign language=R --send-data
 	upper <- pred_obj$upper
 	lower <- pred_obj$lower
 	
-	flow_forecast <- matrix(NA, nrow = H, ncol = 3)
-	
 	# Заполняем прогноз и границы в конце матрицы (начиная с n+1)
+	flow_forecast <- matrix(NA, nrow = H, ncol = 3)
 	flow_forecast[, 1] <- vals
 	flow_forecast[, 2] <- upper[,2]
 	flow_forecast[, 3] <- lower[,2]
 	
+	# in-sample значения и остатки
+	resid <- ar_fit$residuals
+	mean <- fitted(ar_fit)
+	flow_insample <- matrix(NA, nrow = length(d), ncol = 2)
+	flow_insample[, 1] <- mean
+	flow_insample[, 2] <- resid
+
 	gretl.export(flow_forecast)
-#	m_resid <- as.matrix(resid)
-#	gretl.export(m_resid)
+	gretl.export(flow_insample)
 	on.exit(closeAllConnections())
 end foreign
 catch matrix flow_forecast = mread("flow_forecast.mat", 1)
+catch matrix flow_insample = mread("flow_insample.mat", 1)
+
+series arfimaFitted = flow_insample[,1]
+arfimaFittedCum = cum(arfimaFitted)
+series arfimaResiduals = flow_insample[,2]
 
 scalar FORECAST_HORIZON = 100 # равно тому, что в H выше
 scalar n = $nobs
+scalar fitted_t2 = arfimaFittedCum[$t2]
 dataset addobs FORECAST_HORIZON
 smpl obs > n --restrict
-d_flow_sign = flow_forecast[,1]
+arfimaFitted = flow_forecast[,1]
+arfimaFittedCum = fitted_t2 + cum(arfimaFitted)
 smpl full
 cumflowSign = cum(d_flow_sign)
 
@@ -521,8 +471,8 @@ smpl obs > found_idx --restrict
 list list1 = coeffSells coeffBuys PRICE
 gnuplot list1 --time-series --output=display {set terminal pngcairo size 1600,600; set tics font ", 12"; set ytics 0.001; set yrange[0:0.005]; set xtics 100; set y2tics 0.1; plot '-' using 1:($2) axes x1y1 w lines title "liquidity for sells" lc rgb "red", '-' using 1:($2) axes x1y1 w lines title "liquidity for buys" lc rgb "green", '-' using 1:($2) axes x1y2 w lines title "price" lc rgb "blue";}
 
-list list2 = perm_entropy_series med_perm_entropy_series cumflowSign avgFlow avgFlowUpperEst avgFlowLowerEst
-gnuplot list2 --time-series --output=display {set terminal pngcairo size 1600,600; set tics font ", 12"; set ytics 0.1; set yrange[0:1]; set xtics 100; set y2tics 100; plot '-' using 1:($2) axes x1y1 w lines title "Permutation Entropy" lc rgb "purple", '-' using 1:($2) axes x1y1 w lines title "Permutation Entropy (median)" lc rgb "purple", '-' using 1:($2) axes x1y2 w lines title "flow" lc rgb "blue", '-' using 1:($2) axes x1y2 w points title "avg flow" lc rgb "blue" pt 7 ps 0.3, '-' using 1:($2) axes x1y2 w points title "avg flow upper est" lc rgb "green" pt 7 ps 0.3, '-' using 1:($2) axes x1y2 w points title "avg flow lower est" lc rgb "red" pt 7 ps 0.3;}
+list list2 = perm_entropy_series med_perm_entropy_series cumflowSign arfimaFittedCum avgFlow avgFlowUpperEst avgFlowLowerEst
+gnuplot list2 --time-series --output=display {set terminal pngcairo size 1600,600; set tics font ", 12"; set ytics 0.1; set yrange[0:1]; set xtics 100; set y2tics 100; plot '-' using 1:($2) axes x1y1 w lines title "Permutation Entropy" lc rgb "purple", '-' using 1:($2) axes x1y1 w lines title "Permutation Entropy (median)" lc rgb "purple", '-' using 1:($2) axes x1y2 w lines title "flow" lc rgb "blue", '-' using 1:($2) axes x1y2 w lines title "flow fitted" lc rgb "blue", '-' using 1:($2) axes x1y2 w points title "avg flow" lc rgb "blue" pt 7 ps 0.3, '-' using 1:($2) axes x1y2 w points title "avg flow upper est" lc rgb "green" pt 7 ps 0.3, '-' using 1:($2) axes x1y2 w points title "avg flow lower est" lc rgb "red" pt 7 ps 0.3;}
 
 #list list3 = smartOBV avgSmartOBV cumflowSign avgFlow avgFlowUpperEst avgFlowLowerEst
 #gnuplot list3 --time-series --output=display {set terminal pngcairo size 1600,600; set tics font ", 12"; set ytics 100; set xtics 50; set y2tics 100; plot '-' using 1:($2) axes x1y1 w lines title "Smart OBV" lc rgb "magenta", '-' using 1:($2) axes x1y1 w points title "avg Smart OBV" lc rgb "magenta" pt 7 ps 0.3, '-' using 1:($2) axes x1y2 w lines title "flow" lc rgb "blue", '-' using 1:($2) axes x1y2 w points title "avg flow" lc rgb "blue" pt 7 ps 0.3, '-' using 1:($2) axes x1y2 w points title "avg flow upper est" lc rgb "green" pt 7 ps 0.3, '-' using 1:($2) axes x1y2 w points title "avg flow lower est" lc rgb "red" pt 7 ps 0.3;}
